@@ -163,7 +163,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
     MyDMU_P3DebuffCallout: true,
     MyDMU_P3ActionCallout: true,
     MyDMU_P4BuffMarkV3: false,
+    MyDMU_P4PotMarkV1: false,
     MyDMU_P4BuffChat: true,
+    MyDMU_P5TrioMarkV1: false,
+    MyDMU_P5TrioMarkSubjectsV1: 'SELF',
     MyDMU_P5MitigationAlert: true,
     MyDMU_P5SymphonySpreadScheme: 'regular',
   };
@@ -176,12 +179,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
     'MyDMU_P3MahjongMarkV3',
     'MyDMU_P3TargetMarkV3',
     'MyDMU_P4BuffMarkV3',
+    'MyDMU_P4PotMarkV1',
+    'MyDMU_P5TrioMarkV1',
   ]);
   const priorityConfigKeys = new Set([
     'MyDMU_P3TargetFirstPriority',
     'MyDMU_P3TargetSecondPriority',
     'MyDMU_P3TargetThirdPriority',
   ]);
+  const roleSelectionKeys = new Set([
+    'MyDMU_P5TrioMarkSubjectsV1',
+  ]);
+  const roleSelectionTokens = Object.freeze(['SELF', ...roles]);
   const priorityGroupRoles = {
     T: ['MT', 'ST'],
     H: ['H1', 'H2'],
@@ -243,6 +252,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
   const priorityEditors = [...document.querySelectorAll('[data-priority-editor]')];
   const prioritySets = [...document.querySelectorAll('[data-priority-set]')];
   const priorityEditorStates = new WeakMap();
+  const roleSelectionEditors = [...document.querySelectorAll('[data-role-selection-editor]')];
+  const bridgeCompatNotes = [...document.querySelectorAll('[data-bridge-compat-key]')];
   let localConfigStore = readLocalConfigStore();
   const initialLocalProfile = getLocalActiveProfile(localConfigStore);
 
@@ -279,6 +290,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
   const retiredBackendInstanceIds = new Set();
   let latestBackendRevision = -1;
   let backendConfigProfiles = [];
+  let backendSupportedConfigKeys = null;
   let bridgeSyncInProgress = false;
   let configRequestPromise;
   let demoDispatchOverlayEvent;
@@ -295,7 +307,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
     activeProfileId: initialLocalProfile.id,
     profiles: localConfigStore.profiles.map(({ id, name }) => ({ id, name })),
     safeDefaults: { ...safeEncounterConfig },
-    configSchemaVersion: 9,
+    configSchemaVersion: 10,
     features: { partyChatEnabled: true, combatHotApply: true },
     hasPendingChanges: false,
   };
@@ -344,7 +356,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
     let state = {
       ...encounterState,
       instanceId: demoInstanceId,
-      configSchemaVersion: 9,
+      configSchemaVersion: 10,
       features: { partyChatEnabled: true, combatHotApply: true },
       draftConfig: { ...draftConfig },
       activeProfileId,
@@ -731,7 +743,50 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
       const maximumLength = Number(control.maxLength);
       normalized[key] = maximumLength > 0 ? text.slice(0, maximumLength) : text;
     }
+    for (const key of roleSelectionKeys) {
+      const value = source[key];
+      if (typeof value === 'string') {
+        try {
+          normalized[key] = normalizeRoleSelection(value, key);
+          continue;
+        } catch {
+          // Fall back to canonical fallback below.
+        }
+      }
+      try {
+        normalized[key] = normalizeRoleSelection(
+          typeof canonicalFallback?.[key] === 'string'
+            ? canonicalFallback[key]
+            : safeEncounterConfig[key],
+          key,
+        );
+      } catch {
+        normalized[key] = safeEncounterConfig[key];
+      }
+    }
     return normalized;
+  }
+
+  function normalizeRoleSelection(value, key) {
+    const text = String(value ?? '').trim();
+    if (text === '')
+      return '';
+    if (text.length > 128)
+      throw new Error(`${key} 长度无效`);
+    const parts = text.toUpperCase()
+      .split(/[\s,，/|>＞、;；]+/u)
+      .filter((part) => part !== '');
+    const unknownToken = parts.find((part) => !roleSelectionTokens.includes(part));
+    if (unknownToken !== undefined)
+      throw new Error(`${key} 包含未知目标：${unknownToken}`);
+    return [...new Set(parts)].join('/');
+  }
+
+  function parseRoleSelectionTokens(value) {
+    const parts = String(value ?? '').trim().toUpperCase()
+      .split(/[\s,，/|>＞、;；]+/u)
+      .filter((part) => roleSelectionTokens.includes(part));
+    return [...new Set(parts)];
   }
 
   function normalizeRoleSequence(value, key, requireAllRoles) {
@@ -1193,10 +1248,156 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
     }
   }
 
+  function getRoleSelectionTokenLabel(token) {
+    return token === 'SELF' ? '自己(SELF)' : token;
+  }
+
+  function getRoleSelectionChipMeta(token) {
+    if (token === 'SELF') {
+      return {
+        label: '自己(SELF)',
+        roleClass: 'role-self',
+        playerName: currentPlayerName,
+      };
+    }
+    const member = getMemberByRole(token);
+    const group = priorityRoleGroups[token]?.toLowerCase() ?? 'd';
+    return {
+      label: token,
+      roleClass: `role-${group}`,
+      playerName: member?.name ?? '',
+    };
+  }
+
+  function syncRoleSelectionAssociation(editor) {
+    const dependsOnKey = editor.dataset.dependsOn;
+    const toggleControl = dependsOnKey === undefined ? undefined : configControlByKey[dependsOnKey];
+    const inactive = toggleControl instanceof HTMLInputElement && toggleControl.type === 'checkbox' &&
+      !toggleControl.checked;
+    editor.classList.toggle('is-inactive', inactive);
+    return inactive;
+  }
+
+  function renderRoleSelectionEditor(editor, value) {
+    const input = editor.querySelector('[data-config-key]');
+    if (input === null)
+      return;
+    const selectedTokens = parseRoleSelectionTokens(value ?? input.value);
+    const serialized = selectedTokens.join('/');
+    input.value = serialized;
+    const inactive = syncRoleSelectionAssociation(editor);
+    const locked = encounterState.locked === true;
+    editor.classList.toggle('disabled', locked);
+
+    const summary = editor.querySelector('.role-selection-summary');
+    if (summary !== null) {
+      const inactiveSuffix = inactive ? '（开关未开，可提前预选）' : '';
+      summary.classList.toggle('is-empty', selectedTokens.length === 0);
+      if (selectedTokens.length === 0) {
+        summary.textContent = `当前不标${inactiveSuffix}`;
+      } else {
+        const labels = selectedTokens.map(getRoleSelectionTokenLabel).join(' / ');
+        summary.textContent = `已选 ${selectedTokens.length} 项：${labels}${inactiveSuffix}`;
+      }
+    }
+
+    const resetButton = editor.querySelector('[data-role-selection-action="reset"]');
+    if (resetButton !== null)
+      resetButton.disabled = locked || serialized === 'SELF';
+    const clearButton = editor.querySelector('[data-role-selection-action="clear"]');
+    if (clearButton !== null)
+      clearButton.disabled = locked || selectedTokens.length === 0;
+
+    const chipsContainer = editor.querySelector('.role-selection-chips');
+    if (chipsContainer === null)
+      return;
+    const chips = roleSelectionTokens.map((token) => {
+      const selectedIndex = selectedTokens.indexOf(token);
+      const selected = selectedIndex !== -1;
+      const meta = getRoleSelectionChipMeta(token);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `role-selection-chip ${meta.roleClass}${selected ? ' selected' : ''}`;
+      button.dataset.roleSelectionToken = token;
+      button.disabled = locked;
+      button.setAttribute('aria-pressed', String(selected));
+      const fullLabel = meta.playerName !== '' ? `${meta.label} · ${meta.playerName}` : meta.label;
+      button.title = selected
+        ? `${fullLabel}（第 ${selectedIndex + 1} 顺位，点击取消）`
+        : `${fullLabel}（点击加入标记主体）`;
+      button.setAttribute('aria-label', button.title);
+      if (selected) {
+        const order = document.createElement('span');
+        order.className = 'role-selection-order';
+        order.textContent = String(selectedIndex + 1);
+        order.setAttribute('aria-hidden', 'true');
+        button.append(order);
+      }
+      const tokenSpan = document.createElement('span');
+      tokenSpan.className = 'role-selection-token';
+      tokenSpan.textContent = meta.label;
+      button.append(tokenSpan);
+      if (meta.playerName !== '') {
+        const playerSpan = document.createElement('span');
+        playerSpan.className = 'role-selection-player';
+        playerSpan.textContent = meta.playerName;
+        button.append(playerSpan);
+      }
+      return button;
+    });
+    chipsContainer.replaceChildren(...chips);
+  }
+
+  function commitRoleSelectionEditor(editor, nextTokens, focusSelector) {
+    const input = editor.querySelector('[data-config-key]');
+    if (input === null)
+      return;
+    input.value = nextTokens.join('/');
+    renderRoleSelectionEditor(editor);
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    if (focusSelector !== undefined)
+      editor.querySelector(focusSelector)?.focus();
+  }
+
+  function setupRoleSelectionEditor(editor) {
+    editor.addEventListener('click', (event) => {
+      if (encounterState.locked)
+        return;
+      const chip = event.target.closest?.('[data-role-selection-token]') ?? null;
+      if (chip !== null && !chip.disabled) {
+        const input = editor.querySelector('[data-config-key]');
+        if (input === null)
+          return;
+        const token = chip.dataset.roleSelectionToken;
+        const current = parseRoleSelectionTokens(input.value);
+        const next = current.includes(token)
+          ? current.filter((item) => item !== token)
+          : [...current, token];
+        commitRoleSelectionEditor(editor, next, `[data-role-selection-token="${token}"]`);
+        return;
+      }
+      const actionButton = event.target.closest?.('[data-role-selection-action]') ?? null;
+      if (actionButton === null || actionButton.disabled)
+        return;
+      const action = actionButton.dataset.roleSelectionAction;
+      if (action === 'reset')
+        commitRoleSelectionEditor(editor, ['SELF']);
+      else if (action === 'clear')
+        commitRoleSelectionEditor(editor, []);
+    });
+  }
+
+  function syncRoleSelectionEditors(values) {
+    for (const editor of roleSelectionEditors)
+      renderRoleSelectionEditor(editor, values?.[editor.dataset.roleSelectionEditor]);
+  }
+
   function normalizeLocalConfigForSave(input, fallback = safeEncounterConfig) {
     const normalized = normalizeLocalConfig(input, fallback);
     for (const key of priorityConfigKeys)
       normalized[key] = normalizeRoleSequence(input?.[key] ?? normalized[key], key, false);
+    for (const key of roleSelectionKeys)
+      normalized[key] = normalizeRoleSelection(input?.[key] ?? normalized[key], key);
     return normalized;
   }
 
@@ -1318,7 +1519,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
     persistLocalConfigStore();
     encounterState.draftConfig = { ...profile.config };
     encounterState.hasPendingChanges = encounterState.inEncounter &&
-      JSON.stringify(encounterState.config) !== JSON.stringify(profile.config);
+      configsDifferForBackend(encounterState.config, profile.config);
     return profile.config;
   }
 
@@ -1340,7 +1541,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
       profiles,
       features: { ...encounterState.features, partyChatEnabled: true },
       hasPendingChanges: encounterState.inEncounter &&
-        JSON.stringify(encounterState.config) !== JSON.stringify(profile.config),
+        configsDifferForBackend(encounterState.config, profile.config),
     };
     if (syncForm)
       writeConfigToForm(profile.config);
@@ -1348,8 +1549,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
   }
 
   function rememberBackendStateLocally(state) {
-    const config = normalizeLocalConfig(state?.draftConfig ?? state?.config);
     let profile = localConfigStore.profiles.find((item) => item.id === defaultProfileId);
+    const config = mergeBackendConfigWithLocalFallback(
+      state?.draftConfig ?? state?.config,
+      profile?.config,
+    );
     if (profile === undefined) {
       profile = { id: defaultProfileId, name: defaultProfileName, config };
       localConfigStore.profiles.unshift(profile);
@@ -1565,6 +1769,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
     else
       statusText.textContent = '拖拽玩家调整职能。';
     renderRoleEditState();
+    syncRoleSelectionEditors();
   }
 
   function bindPointerDrag(handle, slot, role) {
@@ -2253,6 +2458,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
     }
     syncP2EightTowerPreset(values);
     syncPriorityEditors(values);
+    syncRoleSelectionEditors(values);
     syncCustomSelects([...configControls, p2EightTowerPreset].filter(Boolean));
     configFormInitialized = true;
     configDirty = false;
@@ -2321,6 +2527,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
       const combatDisable = encounterState.locked &&
         control.type === 'checkbox' && combatDisableKeys.has(key);
       const canDisableInCombat = configBackendAvailable && combatDisable &&
+        !isConfigKeyUnsupportedByBackend(key) &&
         isCombatDisableEnabled(key);
       if (combatDisable)
         control.checked = isCombatDisableEnabled(key);
@@ -2332,6 +2539,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
     if (p2EightTowerPreset !== null)
       p2EightTowerPreset.disabled = !editable;
     setPriorityEditorsDisabled(!editable);
+    syncRoleSelectionEditors();
+    for (const note of bridgeCompatNotes)
+      note.hidden = !isConfigKeyUnsupportedByBackend(note.dataset.bridgeCompatKey);
     applyConfigButton.disabled = !editable;
     syncCustomSelects([...configControls, p2EightTowerPreset].filter(Boolean));
     applyConfigButton.textContent = configBackendAvailable && encounterState.inEncounter
@@ -2412,6 +2622,71 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
     retiredBackendInstanceIds.clear();
     latestBackendRevision = -1;
     backendConfigProfiles = [];
+    backendSupportedConfigKeys = null;
+  }
+
+  function recordBackendSupportedKeys(state) {
+    if (state === null || typeof state !== 'object' || isStaleBackendState(state))
+      return;
+    if (state.safeDefaults !== null && typeof state.safeDefaults === 'object' &&
+      !Array.isArray(state.safeDefaults)) {
+      const keys = Object.keys(state.safeDefaults);
+      if (keys.length > 0) {
+        backendSupportedConfigKeys = new Set(keys);
+        return;
+      }
+    }
+    const candidate = state.draftConfig ?? state.config;
+    if (candidate !== null && typeof candidate === 'object' && !Array.isArray(candidate)) {
+      const keys = Object.keys(candidate);
+      if (keys.length > 0 && backendSupportedConfigKeys === null)
+        backendSupportedConfigKeys = new Set(keys);
+    }
+  }
+
+  function isConfigKeyUnsupportedByBackend(key) {
+    return configBackendAvailable &&
+      backendSupportedConfigKeys !== null &&
+      !backendSupportedConfigKeys.has(key);
+  }
+
+  function filterConfigForBackend(config) {
+    if (config === null || typeof config !== 'object' || Array.isArray(config))
+      return config;
+    if (backendSupportedConfigKeys === null)
+      return { ...config };
+    const filtered = {};
+    for (const [key, value] of Object.entries(config)) {
+      if (backendSupportedConfigKeys.has(key))
+        filtered[key] = value;
+    }
+    return filtered;
+  }
+
+  function configsDifferForBackend(left, right) {
+    const filteredLeft = filterConfigForBackend(left);
+    const filteredRight = filterConfigForBackend(right);
+    const keys = new Set([
+      ...Object.keys(filteredLeft ?? {}),
+      ...Object.keys(filteredRight ?? {}),
+    ]);
+    for (const key of keys) {
+      if (filteredLeft?.[key] !== filteredRight?.[key])
+        return true;
+    }
+    return false;
+  }
+
+  function mergeBackendConfigWithLocalFallback(backendConfig, localFallback) {
+    const fallback = { ...safeEncounterConfig };
+    if (backendSupportedConfigKeys !== null &&
+      localFallback !== null && typeof localFallback === 'object' && !Array.isArray(localFallback)) {
+      for (const key of Object.keys(safeEncounterConfig)) {
+        if (!backendSupportedConfigKeys.has(key) && localFallback[key] !== undefined)
+          fallback[key] = localFallback[key];
+      }
+    }
+    return normalizeLocalConfig(backendConfig, fallback);
   }
 
   function isStaleBackendState(state) {
@@ -2438,6 +2713,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
       activeBackendInstanceId = instanceId;
       latestBackendRevision = -1;
       backendConfigProfiles = [];
+      backendSupportedConfigKeys = null;
       setView('roles');
     }
     const revision = Number(state?.revision);
@@ -2458,12 +2734,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
   function setEncounterState(state, syncForm = false) {
     if (state?.config === undefined || !acceptBackendRevision(state))
       return false;
+    recordBackendSupportedKeys(state);
     rememberBackendProfileMetadata(state);
     const config = { ...safeEncounterConfig, ...state.config };
-    const draftConfig = {
-      ...safeEncounterConfig,
-      ...(state.draftConfig ?? state.config ?? encounterState.draftConfig),
-    };
+    const draftConfig = mergeBackendConfigWithLocalFallback(
+      state.draftConfig ?? state.config ?? encounterState.draftConfig,
+      getLocalActiveProfile()?.config,
+    );
     const safeDefaults = {
       ...safeEncounterConfig,
       ...(state.safeDefaults ?? {}),
@@ -2485,6 +2762,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
   function mergeBackendLifecycleState(state) {
     if (state?.config === undefined || !acceptBackendRevision(state))
       return false;
+    recordBackendSupportedKeys(state);
     rememberBackendProfileMetadata(state);
     const profile = getLocalActiveProfile();
     const config = { ...safeEncounterConfig, ...state.config };
@@ -2500,7 +2778,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
         ...(state.safeDefaults ?? {}),
       },
       hasPendingChanges: state.inEncounter === true &&
-        JSON.stringify(config) !== JSON.stringify(profile.config),
+        configsDifferForBackend(config, profile.config),
     };
     updateEncounterFromLocal(false);
     return true;
@@ -2509,6 +2787,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
   function adoptBackendState(state, syncForm = true) {
     if (state?.config === undefined || !acceptBackendRevision(state))
       return false;
+    recordBackendSupportedKeys(state);
     rememberBackendStateLocally(state);
     setEncounterState(state, false);
     updateEncounterFromLocal(syncForm);
@@ -2557,10 +2836,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
   }
 
   async function callStringConfig(action, payload = {}) {
-    const result = await window.callOverlayHandler({ call: 'stringConfig', action, ...payload });
+    const outboundPayload = (action === 'saveProfile' || action === 'apply' || action === 'update') &&
+      payload?.config !== null && typeof payload?.config === 'object' && !Array.isArray(payload.config)
+      ? { ...payload, config: filterConfigForBackend(payload.config) }
+      : payload;
+    const result = await window.callOverlayHandler({ call: 'stringConfig', action, ...outboundPayload });
     if (result?.ok !== true)
       throw new Error(result?.error ?? 'StringDownloader 未返回配置状态');
     configBackendAvailable = true;
+    recordBackendSupportedKeys(result.state);
     configError.textContent = result.state?.warning ?? '';
     return result;
   }
@@ -2780,6 +3064,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
     if (isStaleBackendState(event?.state))
       return;
     configBackendAvailable = true;
+    recordBackendSupportedKeys(event?.state);
     try {
       if (configDirty)
         captureDirtyFormLocally();
@@ -2958,6 +3243,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
       setupPriorityEditor(editor);
     for (const prioritySet of prioritySets)
       setupPrioritySet(prioritySet);
+    for (const editor of roleSelectionEditors)
+      setupRoleSelectionEditor(editor);
     for (const tab of phaseTabs)
       tab.addEventListener('click', () => setActivePhase(tab.dataset.phase));
     for (const control of configControls) {
@@ -2973,6 +3260,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
           return;
         }
         syncP2EightTowerPreset();
+        syncRoleSelectionEditors();
         scheduleDraftSave();
       });
     }
@@ -3016,6 +3304,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined')
         profiles: encounterState.profiles.map((profile) => ({ ...profile })),
       }),
       getLocalConfigState: () => JSON.parse(JSON.stringify(localConfigStore)),
+      getBackendSupportedConfigKeys: () => backendSupportedConfigKeys === null
+        ? null
+        : [...backendSupportedConfigKeys],
     };
 
     writeConfigToForm(initialLocalProfile.config);

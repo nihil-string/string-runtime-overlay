@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>String 职能与本次设置</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="./style.css?v=20260905-1">
+  <link rel="stylesheet" href="./style.css?v=20261215-1">
 </head>
 <body>
   <main id="appShell" class="shell" data-view="roles">
@@ -191,10 +191,43 @@
                   <span class="field-label"><strong>Buff 标点</strong><small>按元素与石化类型自动标记</small></span>
                   <input type="checkbox" data-config-key="MyDMU_P4BuffMarkV3">
                 </label>
+                <label class="field-row">
+                  <span class="field-label">
+                    <strong>P4 鸳鸯锅左右标记</strong>
+                    <small>按真假与分组左右全标（左 攻击1~8，右 止步/禁止/图形）；开启时首轮 Buff 标点延后至结算后</small>
+                    <small class="bridge-compat-note" data-bridge-compat-key="MyDMU_P4PotMarkV1" hidden>需更新 StringDownloader.dll 以同步/持久化此项</small>
+                  </span>
+                  <input type="checkbox" data-config-key="MyDMU_P4PotMarkV1">
+                </label>
               </div>
 
               <div class="feature-phase" data-phase-panel="p5" hidden>
-                <p class="empty-note">本阶段没有额外标点设置。</p>
+                <label class="field-row">
+                  <span class="field-label">
+                    <strong>P5 三星同组标记</strong>
+                    <small>为选中主体所在三星元素组标点：第 1 组 止步1/2，第 2 组 禁止1/2，第 3 组 攻击1/2，第 4 组 攻击3/4；同组多选自动合并，主体拿 1 号标、搭档拿 2 号标</small>
+                    <small class="bridge-compat-note" data-bridge-compat-key="MyDMU_P5TrioMarkV1" hidden>需更新 StringDownloader.dll 以同步/持久化此项</small>
+                  </span>
+                  <input type="checkbox" data-config-key="MyDMU_P5TrioMarkV1">
+                </label>
+                <div class="field-row role-selection-row" data-role-selection-editor="MyDMU_P5TrioMarkSubjectsV1" data-depends-on="MyDMU_P5TrioMarkV1">
+                  <span class="field-label">
+                    <strong>标记主体</strong>
+                    <small>点击可多选或取消，按已选顺序分配 1~4 组标点；队伍已分配职能时同步显示队员名</small>
+                  </span>
+                  <div class="role-selection-editor">
+                    <div class="role-selection-toolbar">
+                      <span class="role-selection-summary" aria-live="polite">已选：自己(SELF)</span>
+                      <div class="role-selection-actions">
+                        <button class="role-selection-action" type="button" data-role-selection-action="reset">仅自己</button>
+                        <button class="role-selection-action" type="button" data-role-selection-action="clear">清空</button>
+                      </div>
+                    </div>
+                    <div class="role-selection-chips" role="group" aria-label="P5 三星标记主体选择"></div>
+                    <small class="bridge-compat-note" data-bridge-compat-key="MyDMU_P5TrioMarkSubjectsV1" hidden>需更新 StringDownloader.dll 以同步/持久化此项</small>
+                    <input type="hidden" data-config-key="MyDMU_P5TrioMarkSubjectsV1" value="SELF">
+                  </div>
+                </div>
               </div>
             </section>
 
@@ -234,7 +267,7 @@
 
               <div class="feature-phase" data-phase-panel="p4" hidden>
                 <label class="field-row">
-                  <span class="field-label"><strong>Buff 小队消息</strong><small>向小队发送 Buff 分配信息</small></span>
+                  <span class="field-label"><strong>机制文字提示</strong><small>显示个人顺序与行动；小队解法另受小队消息总开关控制</small></span>
                   <input type="checkbox" data-config-key="MyDMU_P4BuffChat">
                 </label>
               </div>
@@ -281,6 +314,6 @@
     </div>
   </template>
 
-  <script src="./app.js?v=20260826-1"></script>
+  <script src="./app.js?v=20261215-1"></script>
 </body>
 </html>

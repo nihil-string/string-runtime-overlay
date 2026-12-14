@@ -974,6 +974,14 @@ input[type="checkbox"]:disabled {
   line-height: 1.35;
 }
 
+.field-label small.bridge-compat-note,
+.bridge-compat-note {
+  color: #9b7544;
+  font-size: 11px;
+  font-weight: 580;
+  line-height: 1.35;
+}
+
 .field-row > input[type="checkbox"] {
   justify-self: end;
 }
@@ -1192,6 +1200,184 @@ input[type="checkbox"]:disabled {
   opacity: 0.72;
 }
 
+.role-selection-row {
+  grid-template-columns: 152px minmax(0, 1fr);
+  align-items: start;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  cursor: default;
+}
+
+.role-selection-row.disabled .role-selection-editor {
+  opacity: 0.68;
+}
+
+.role-selection-editor {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.role-selection-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+  min-width: 0;
+}
+
+.role-selection-summary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.role-selection-summary.is-empty {
+  color: var(--faint);
+}
+
+.role-selection-actions {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.role-selection-action {
+  height: 25px;
+  padding: 0 8px;
+  border: 1px solid rgba(103, 108, 143, 0.16);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.46);
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 11px;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.role-selection-action:hover:not(:disabled) {
+  border-color: var(--accent-line);
+  background: rgba(234, 235, 251, 0.62);
+  color: var(--accent);
+}
+
+.role-selection-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.role-selection-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  transition: opacity 120ms ease;
+}
+
+.role-selection-row.is-inactive .role-selection-chips {
+  opacity: 0.84;
+}
+
+.role-selection-row.is-inactive:hover .role-selection-chips,
+.role-selection-row.is-inactive:focus-within .role-selection-chips {
+  opacity: 1;
+}
+
+.role-selection-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 176px;
+  min-height: 29px;
+  padding: 0 9px;
+  border: 1px solid rgba(103, 108, 143, 0.18);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.58);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.1;
+  user-select: none;
+  transition: border-color 120ms ease, background-color 120ms ease,
+    box-shadow 120ms ease, transform 120ms ease;
+}
+
+.role-selection-chip:hover:not(:disabled) {
+  border-color: var(--accent-line);
+  background: rgba(255, 255, 255, 0.86);
+}
+
+.role-selection-chip.selected {
+  border-color: var(--accent-line);
+  background: rgba(234, 235, 251, 0.86);
+  box-shadow: 0 3px 10px rgba(74, 78, 125, 0.08);
+}
+
+.role-selection-chip:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.role-selection-chip:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.role-selection-order {
+  display: inline-grid;
+  flex: 0 0 auto;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  place-items: center;
+}
+
+.role-selection-token {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 760;
+}
+
+.role-selection-chip.role-self .role-selection-token {
+  color: var(--accent);
+}
+
+.role-selection-chip.role-t .role-selection-token {
+  color: var(--tank);
+}
+
+.role-selection-chip.role-h .role-selection-token {
+  color: var(--healer);
+}
+
+.role-selection-chip.role-d .role-selection-token {
+  color: var(--dps);
+}
+
+.role-selection-player {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 560;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.role-selection-chip:not(.selected) .role-selection-player {
+  color: var(--muted);
+}
+
 .empty-note {
   margin: 6px 0 0;
   padding: 10px 0;
@@ -1365,7 +1551,8 @@ html.resize-fallback .shell[data-view="config"] {
     grid-template-columns: minmax(0, 1fr) minmax(170px, 210px);
   }
 
-  .priority-row {
+  .priority-row,
+  .role-selection-row {
     grid-template-columns: 128px minmax(0, 1fr);
   }
 
@@ -1413,7 +1600,8 @@ html.resize-fallback .shell[data-view="config"] {
     gap: 8px;
   }
 
-  .priority-row {
+  .priority-row,
+  .role-selection-row {
     grid-template-columns: 1fr;
   }
 
